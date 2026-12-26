@@ -1,0 +1,42 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Frontend
+node_modules/
+dist/
+build/
+frontend/frontend/
+
+# IDE
+.vscode/
+
+# Databases and backups
+*.db
+*.sqlite
+*.sqlite3
+*.backup
+*.bak
+*_backup.py
+main_backup.py
+
+# Customer data
+data/sample/
+data/private/
+*.jsonl
+
+# Generated logs
+logs/
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db

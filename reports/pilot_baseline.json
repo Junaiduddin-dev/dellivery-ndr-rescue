@@ -1,0 +1,75 @@
+{
+  "total_records": 300,
+  "cases_with_messages": 279,
+  "no_reply_cases": 21,
+  "intent": {
+    "address_update": {
+      "total": 55,
+      "correct": 45
+    },
+    "reattempt": {
+      "total": 97,
+      "correct": 67
+    },
+    "rto": {
+      "total": 26,
+      "correct": 16
+    },
+    "opt_out": {
+      "total": 15,
+      "correct": 15
+    },
+    "prepaid": {
+      "total": 31,
+      "correct": 22
+    }
+  },
+  "language": {
+    "en": {
+      "total": 89,
+      "correct": 89
+    },
+    "hinglish": {
+      "total": 84,
+      "correct": 70
+    },
+    "hi": {
+      "total": 59,
+      "correct": 57
+    },
+    "ta": {
+      "total": 47,
+      "correct": 44
+    }
+  },
+  "detected_intents_by_action": {
+    "address_update": {
+      "address_update": 45,
+      "unknown": 10
+    },
+    "reattempt": {
+      "reschedule": 67,
+      "unknown": 30
+    },
+    "rto": {
+      "not_ordered": 5,
+      "refusal": 11,
+      "unknown": 10
+    },
+    "opt_out": {
+      "opt_out": 15
+    },
+    "prepaid": {
+      "switch_prepaid": 22,
+      "unknown": 9
+    }
+  },
+  "summary": {
+    "intent_correct": 165,
+    "intent_total": 224,
+    "intent_accuracy_percent": 73.66,
+    "language_correct": 260,
+    "language_total": 279,
+    "language_accuracy_percent": 93.19
+  }
+}
