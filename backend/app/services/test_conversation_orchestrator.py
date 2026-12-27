@@ -40,6 +40,18 @@ def create_mock_tms():
         return_value={"status": "success"}
     )
 
+    # Added for address read-back verification
+    tms.get_shipment = AsyncMock(
+        return_value={
+            "address": {
+                "line1": "House 12, Main Road",
+                "landmark": "Near City Park",
+                "city": "Hyderabad",
+                "pincode": "500001",
+            }
+        }
+    )
+
     tms.schedule_reattempt = AsyncMock(
         return_value={"status": "success"}
     )
@@ -95,6 +107,7 @@ def test_address_confirmation_integrated_with_tms(test_database):
 
         assert result["action"] == "address_updated"
         assert tms.update_address.await_count == 1
+        assert tms.get_shipment.await_count == 1
 
     asyncio.run(run())
 
@@ -230,6 +243,8 @@ def test_rto_confirmation_calls_tms(test_database):
         assert tms.mark_rto.await_count == 1
 
     asyncio.run(run())
+
+
 def test_address_rejection_does_not_call_tms(test_database):
     async def run():
         tms = create_mock_tms()
@@ -254,11 +269,15 @@ def test_address_rejection_does_not_call_tms(test_database):
 
         assert result["action"] == "address_update_cancelled"
         assert result["state"]["status"] == "closed"
-        assert result["state"]["data"]["address_confirmation_pending"] is False
-
+        assert (
+            result["state"]["data"]["address_confirmation_pending"]
+            is False
+        )
         assert tms.update_address.await_count == 0
 
     asyncio.run(run())
+
+
 def test_reattempt_rejection_does_not_call_tms(test_database):
     async def run():
         tms = create_mock_tms()
@@ -284,7 +303,11 @@ def test_reattempt_rejection_does_not_call_tms(test_database):
         assert tms.schedule_reattempt.await_count == 0
 
     asyncio.run(run())
-def test_duplicate_reattempt_confirmation_does_not_call_tms_twice(test_database):
+
+
+def test_duplicate_reattempt_confirmation_does_not_call_tms_twice(
+    test_database,
+):
     async def run():
         tms = create_mock_tms()
         requested_date = get_valid_date()
@@ -307,12 +330,97 @@ def test_duplicate_reattempt_confirmation_does_not_call_tms_twice(test_database)
         assert first_result["action"] == "reattempt_scheduled"
         assert tms.schedule_reattempt.await_count == 1
 
-        # Simulate the same confirmation arriving again.
         second_result = await process_customer_message(
             tms, state, "YES", "TEST131"
         )
 
         assert second_result["action"] == "already_scheduled"
         assert tms.schedule_reattempt.await_count == 1
+
+    asyncio.run(run())
+
+
+
+def test_prepaid_rejection_does_not_call_tms(test_database):
+    async def run():
+        tms = create_mock_tms()
+        state = {
+            "status": "active",
+            "intent": "switch_prepaid",
+            "step": "awaiting_prepaid_confirmation",
+            "language": "english",
+            "data": {},
+        }
+
+        result = await process_customer_message(
+            tms, state, "NO", "TEST132"
+        )
+
+        assert result["action"] == "closed"
+        assert result["state"]["status"] == "closed"
+        assert tms.switch_to_prepaid.await_count == 0
+
+    asyncio.run(run())
+
+
+def test_duplicate_prepaid_confirmation_does_not_call_tms_twice(
+    test_database,
+):
+    async def run():
+        tms = create_mock_tms()
+        state = {
+            "status": "active",
+            "intent": "switch_prepaid",
+            "step": "awaiting_prepaid_confirmation",
+            "language": "english",
+            "data": {},
+        }
+
+        first_result = await process_customer_message(
+            tms, state, "YES", "TEST133"
+        )
+        second_result = await process_customer_message(
+            tms, state, "YES", "TEST133"
+        )
+
+        assert first_result["action"] == "prepaid_switched"
+        assert second_result["action"] == "already_processed"
+        assert tms.switch_to_prepaid.await_count == 1
+
+    asyncio.run(run())
+
+
+def test_prepaid_tms_failure_escalates_to_human_takeover(test_database):
+    async def run():
+        tms = create_mock_tms()
+        tms.switch_to_prepaid.side_effect = TimeoutError(
+            "simulated timeout"
+        )
+
+        state = {
+            "status": "active",
+            "intent": "switch_prepaid",
+            "step": "awaiting_prepaid_confirmation",
+            "language": "english",
+            "data": {},
+        }
+
+        result = await process_customer_message(
+            tms, state, "YES", "TEST134"
+        )
+
+        assert result["action"] == "human_takeover"
+        assert result["state"]["status"] == "human_takeover"
+        assert tms.switch_to_prepaid.await_count == 1
+
+        operation_key = store.create_operation_key(
+            awb="TEST134",
+            action="prepaid",
+            payload={},
+        )
+        operation = store.get_operation(operation_key)
+
+        assert operation is not None
+        assert operation["status"] == "uncertain"
 
     asyncio.run(run())

@@ -1,23 +1,31 @@
+
 import os
+import logging
 import secrets
 import json
 import sqlite3
 import hashlib
 import uuid
+
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from dotenv import load_dotenv
 from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, Header
+from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from twilio.request_validator import RequestValidator
+from twilio.twiml.messaging_response import MessagingResponse
 
 from backend.app.integrations.tms_client import TMSClient
 from backend.app.services.shipment_timeline import (
     get_shipment_timeline,
 )
 from backend.app.agents.conversation_manager import new_conversation
+from backend.app.agents.intent_classifier import classify_intent
 from backend.app.services.conversation_orchestrator import (
     process_customer_message,
 )
@@ -27,7 +35,27 @@ from backend.app.database.conversation_store import (
     save_conversation,
 )
 from backend.app.database.event_store import record_shipment_event
+from backend.app.database.whatsapp_session_store import (
+    initialize_whatsapp_session_table,
+    create_pending_session,
+    get_whatsapp_session,
+    set_pending_awb,
+    verify_whatsapp_session,
+)
+from backend.app.database.reminder_store import (
+    initialize_reminder_table,
+    schedule_reminder,
+    cancel_reminder,
+    get_reminder,
+    begin_reply_processing,
+    finish_reply_processing,
+    abort_reply_processing,
+)
+
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
+
+REMINDER_DELAY_MINUTES = 30
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -36,6 +64,9 @@ async def lifespan(app: FastAPI):
 
     initialize_conversation_table()
     initialize_message_history_table()
+    initialize_reminder_table()
+    initialize_whatsapp_session_table()
+    initialize_twilio_inbound_table()
 
     tms_client = TMSClient()
     app.state.tms_client = tms_client
@@ -58,7 +89,6 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Allow the React development frontend to communicate with FastAPI.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -73,7 +103,6 @@ app.add_middleware(
 
 class CustomerMessage(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
-
 
 
 class EvalStartRequest(BaseModel):
@@ -153,50 +182,107 @@ def get_database_path() -> Path:
 
 def initialize_message_history_table():
     """Create a local table for persisted conversation message history."""
+
     database_path = get_database_path()
     database_path.parent.mkdir(parents=True, exist_ok=True)
 
     with sqlite3.connect(database_path) as conn:
-        conn.execute("""
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS conversation_messages (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 awb TEXT NOT NULL,
-                sender TEXT NOT NULL CHECK(sender IN ('customer', 'agent')),
+                sender TEXT NOT NULL
+                    CHECK(sender IN ('customer', 'agent')),
                 message TEXT NOT NULL,
                 action TEXT,
                 conversation_status TEXT,
                 current_step TEXT,
                 created_at TEXT NOT NULL
             )
-        """)
-        conn.execute("""
+            """
+        )
+
+        conn.execute(
+            """
             CREATE INDEX IF NOT EXISTS idx_conversation_messages_awb_id
             ON conversation_messages (awb, id)
-        """)
+            """
+        )
+
         conn.commit()
 
 
-def save_conversation_messages(awb: str, customer_message: str, agent_reply: str,
-                               action: str, conversation_status: str,
-                               current_step: str):
-    """Persist both sides of a successfully processed local test conversation."""
-    from datetime import datetime, timezone
+def save_conversation_messages(
+    awb: str,
+    customer_message: str,
+    agent_reply: str,
+    action: str,
+    conversation_status: str,
+    current_step: str,
+):
+    """Persist both sides of a successfully processed conversation."""
 
     now = datetime.now(timezone.utc).isoformat()
+
     with sqlite3.connect(get_database_path()) as conn:
-        conn.executemany("""
+        conn.executemany(
+            """
             INSERT INTO conversation_messages
-                (awb, sender, message, action, conversation_status,
-                 current_step, created_at)
+                (
+                    awb,
+                    sender,
+                    message,
+                    action,
+                    conversation_status,
+                    current_step,
+                    created_at
+                )
             VALUES (?, ?, ?, ?, ?, ?, ?)
-        """, [
-            (awb, "customer", customer_message, None, conversation_status,
-             current_step, now),
-            (awb, "agent", agent_reply, action, conversation_status,
-             current_step, now),
-        ])
+            """,
+            [
+                (
+                    awb,
+                    "customer",
+                    customer_message,
+                    None,
+                    conversation_status,
+                    current_step,
+                    now,
+                ),
+                (
+                    awb,
+                    "agent",
+                    agent_reply,
+                    action,
+                    conversation_status,
+                    current_step,
+                    now,
+                ),
+            ],
+        )
+
         conn.commit()
 
+
+def update_conversation_reminder(awb: str, state: dict):
+    """Finalize the one-time reminder while releasing the AWB reply lock."""
+
+    status = state.get("status")
+
+    due_at = (
+        datetime.now(timezone.utc)
+        + timedelta(minutes=REMINDER_DELAY_MINUTES)
+    ).isoformat()
+
+    if not finish_reply_processing(
+        awb,
+        active=(status == "active"),
+        due_at=due_at,
+    ):
+        raise RuntimeError(
+            "Customer reply lock was lost before finalization."
+        )
 
 
 @app.get("/")
@@ -215,17 +301,11 @@ async def health_check():
     }
 
 
-
-
 @app.get("/api/metrics")
 async def get_dashboard_metrics():
     """Return operational metrics calculated from the local project database."""
 
-    database_path = (
-        Path(__file__).resolve().parents[2]
-        / "data"
-        / "operations.db"
-    )
+    database_path = get_database_path()
 
     if not database_path.exists():
         raise HTTPException(
@@ -237,22 +317,27 @@ async def get_dashboard_metrics():
         with sqlite3.connect(database_path) as conn:
             conn.row_factory = sqlite3.Row
 
-            operation_rows = conn.execute("""
+            operation_rows = conn.execute(
+                """
                 SELECT action, status, COUNT(*) AS total
                 FROM operations
                 GROUP BY action, status
-            """).fetchall()
+                """
+            ).fetchall()
 
-            conversation_rows = conn.execute("""
+            conversation_rows = conn.execute(
+                """
                 SELECT state_json
                 FROM conversations
-            """).fetchall()
+                """
+            ).fetchall()
 
             successful_by_action = {
                 "address_update": 0,
                 "reattempt": 0,
                 "prepaid": 0,
             }
+
             recovery_actions_completed = 0
             uncertain_operations = 0
 
@@ -261,7 +346,10 @@ async def get_dashboard_metrics():
                 status = row["status"]
                 total = row["total"]
 
-                if status == "succeeded" and action in successful_by_action:
+                if (
+                    status == "succeeded"
+                    and action in successful_by_action
+                ):
                     successful_by_action[action] += total
                     recovery_actions_completed += total
 
@@ -269,19 +357,24 @@ async def get_dashboard_metrics():
                     uncertain_operations += total
 
             awaiting_resolution = 0
+
             for row in conversation_rows:
                 try:
                     state = json.loads(row["state_json"])
+
                     if state.get("status") == "active":
                         awaiting_resolution += 1
+
                 except (ValueError, TypeError):
                     continue
 
-            rto_row = conn.execute("""
+            rto_row = conn.execute(
+                """
                 SELECT COUNT(DISTINCT awb) AS total
                 FROM shipment_events
                 WHERE event = 'RTO_PREVENTED'
-            """).fetchone()
+                """
+            ).fetchone()
 
         return {
             "recovery_actions_completed": recovery_actions_completed,
@@ -337,8 +430,6 @@ async def list_ndr_events(
                 detail="TMS returned invalid NDR event data.",
             )
 
-        # Load saved conversation states so each shipment can show its
-        # actual rescue-workflow status instead of repeating the NDR filter.
         conversation_status_by_awb = {}
         database_path = get_database_path()
 
@@ -357,9 +448,8 @@ async def list_ndr_events(
                         )
                     except (ValueError, TypeError):
                         continue
+
             except sqlite3.Error:
-                # Keep the shipment list available if local conversation
-                # status lookup fails; show the default Open status.
                 conversation_status_by_awb = {}
 
         safe_events = []
@@ -386,25 +476,17 @@ async def list_ndr_events(
             safe_events.append(
                 {
                     "awb": awb,
-                    # This is the local rescue conversation status.
-                    # It is distinct from the TMS NDR filter below.
                     "status": display_status,
                     "ndr_filter_status": status,
                     "conversation_status": saved_conversation_status,
-
                     "reason_code": event.get("reason_code"),
-
                     "language": (
                         customer.get("preferred_language")
                         or event.get("language")
                     ),
-
                     "payment_mode": event.get("payment_mode"),
-
                     "attempt_no": event.get("attempt_no"),
-
                     "attempted_at": event.get("attempted_at"),
-
                     "cod_amount": event.get("cod_amount"),
                 }
             )
@@ -504,32 +586,44 @@ async def get_shipment_timeline_endpoint(
 @app.get("/api/conversations/{awb}/history")
 async def get_conversation_history(awb: str):
     """Return persisted message history for one shipment."""
+
     normalized_awb = awb.strip()
+
     if not normalized_awb:
-        raise HTTPException(status_code=400, detail="AWB is required.")
+        raise HTTPException(
+            status_code=400,
+            detail="AWB is required.",
+        )
 
     database_path = get_database_path()
+
     if not database_path.exists():
         return {"awb": normalized_awb, "messages": []}
 
     try:
         with sqlite3.connect(database_path) as conn:
             conn.row_factory = sqlite3.Row
-            rows = conn.execute("""
+
+            rows = conn.execute(
+                """
                 SELECT sender, message, action, conversation_status,
                        current_step, created_at
                 FROM conversation_messages
                 WHERE awb = ?
                 ORDER BY id ASC
-            """, (normalized_awb,)).fetchall()
+                """,
+                (normalized_awb,),
+            ).fetchall()
 
         return {
             "awb": normalized_awb,
             "messages": [dict(row) for row in rows],
         }
+
     except sqlite3.Error as error:
         if "no such table" in str(error).lower():
             return {"awb": normalized_awb, "messages": []}
+
         raise HTTPException(
             status_code=500,
             detail="Unable to retrieve conversation history.",
@@ -549,8 +643,8 @@ async def send_customer_message(
     """
     Process a customer message for an eligible NDR shipment.
 
-    This is a protected development endpoint.
-    It is not a replacement for WhatsApp sender verification.
+    Opt-out requests are processed locally before checking TMS eligibility.
+    This ensures STOP is honoured even when TMS is unavailable.
     """
 
     verify_application_key(x_api_key)
@@ -563,22 +657,42 @@ async def send_customer_message(
             detail="AWB is required.",
         )
 
-    tms_client = get_tms_client(request)
+    # Acquire the reply lock before processing the customer message.
+    reply_processing_started = begin_reply_processing(normalized_awb)
+
+    if not reply_processing_started:
+        raise HTTPException(
+            status_code=409,
+            detail="A reply is already being processed for this AWB.",
+        )
 
     try:
-        shipment = await tms_client.get_shipment(normalized_awb)
+        # Detect opt-out before requiring a TMS connection.
+        detected = classify_intent(payload.message)
+        is_opt_out = detected.get("intent") == "opt_out"
 
-        if not isinstance(shipment, dict):
-            raise HTTPException(
-                status_code=502,
-                detail="TMS returned an invalid shipment response.",
-            )
+        # STOP is processed locally. Normal messages require TMS.
+        tms_client = None
 
-        if shipment.get("status") != "NDR":
-            raise HTTPException(
-                status_code=409,
-                detail="This shipment is not currently eligible for NDR rescue.",
-            )
+        if not is_opt_out:
+            tms_client = get_tms_client(request)
+
+            shipment = await tms_client.get_shipment(normalized_awb)
+
+            if not isinstance(shipment, dict):
+                raise HTTPException(
+                    status_code=502,
+                    detail="TMS returned an invalid shipment response.",
+                )
+
+            if shipment.get("status") != "NDR":
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        "This shipment is not currently eligible "
+                        "for NDR rescue."
+                    ),
+                )
 
         state = get_conversation(normalized_awb)
 
@@ -604,6 +718,7 @@ async def send_customer_message(
 
         action = result.get("action", "continue")
         agent_reply = result.get("reply") or "No response was returned."
+
         save_conversation_messages(
             awb=normalized_awb,
             customer_message=payload.message,
@@ -613,8 +728,17 @@ async def send_customer_message(
             current_step=updated_state.get("step"),
         )
 
+        # Schedule or cancel the reminder and release the reply lock.
+        update_conversation_reminder(
+            normalized_awb,
+            updated_state,
+        )
+
+        reply_processing_started = False
+
         safe_event_names = {
             "opt_out": "CUSTOMER_OPTED_OUT",
+            "ignore": "CUSTOMER_MESSAGE_IGNORED",
             "address_updated": "ADDRESS_UPDATED",
             "reattempt_scheduled": "REATTEMPT_SCHEDULED",
             "human_takeover": "HUMAN_TAKEOVER",
@@ -634,30 +758,397 @@ async def send_customer_message(
             summary="Customer interaction processed.",
         )
 
+        reminder = get_reminder(normalized_awb)
+
         return {
             "awb": normalized_awb,
-            "reply": result.get("reply"),
+            "reply": agent_reply,
             "action": action,
             "conversation_status": updated_state.get("status"),
             "current_step": updated_state.get("step"),
+            "reminder_status": (
+                reminder["status"] if reminder else None
+            ),
+            "reminder_delay_minutes": REMINDER_DELAY_MINUTES,
         }
 
     except HTTPException:
+        if reply_processing_started:
+            abort_reply_processing(normalized_awb)
         raise
 
     except ValueError as error:
+        if reply_processing_started:
+            abort_reply_processing(normalized_awb)
+
         raise HTTPException(
             status_code=400,
             detail=str(error),
         )
 
     except Exception as error:
+        if reply_processing_started:
+            abort_reply_processing(normalized_awb)
+
         handle_tms_error(error)
+
+
+
+def initialize_twilio_inbound_table():
+    """Create a table that prevents duplicate processing of Twilio messages."""
+
+    database_path = get_database_path()
+    database_path.parent.mkdir(parents=True, exist_ok=True)
+
+    with sqlite3.connect(database_path) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS twilio_inbound_messages (
+                message_sid TEXT PRIMARY KEY,
+                received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.commit()
+
+
+def claim_twilio_message(message_sid: str) -> bool:
+    """Return True only for the first delivery of a Twilio MessageSid."""
+
+    if not message_sid:
+        return False
+
+    with sqlite3.connect(get_database_path()) as conn:
+        cursor = conn.execute(
+            """
+            INSERT OR IGNORE INTO twilio_inbound_messages (message_sid)
+            VALUES (?)
+            """,
+            (message_sid,),
+        )
+        conn.commit()
+
+    return cursor.rowcount == 1
+
+
+def twiml_response(message: str = "") -> Response:
+    """Build a Twilio-compatible TwiML response for an inbound message."""
+    twiml = MessagingResponse()
+    if message:
+        twiml.message(message)
+
+    return Response(
+        content=str(twiml),
+        media_type="text/xml",
+        status_code=200,
+    )
+
+
+async def send_whatsapp_reply(
+    request: Request,
+    recipient: str,
+    message: str,
+) -> Response:
+    """Reply directly to the inbound WhatsApp message using TwiML.
+
+    This deliberately bypasses the REST Messages API while we diagnose
+    Twilio error 21654. Twilio sends the TwiML message as the webhook reply.
+    """
+    logger.info(
+        "Sending WhatsApp webhook reply using TwiML (recipient: %s).",
+        recipient,
+    )
+    return twiml_response(message)
+
+
+@app.post("/api/webhooks/twilio/whatsapp")
+async def twilio_whatsapp_webhook(request: Request):
+    """
+    Handle incoming WhatsApp messages from Twilio.
+
+    TWILIO_WEBHOOK_URL must exactly match the public HTTPS URL configured
+    in the Twilio Sandbox, including its path.
+    """
+
+    auth_token = os.getenv("TWILIO_AUTH_TOKEN")
+    canonical_url = os.getenv("TWILIO_WEBHOOK_URL")
+
+    if not auth_token or not canonical_url:
+        return Response(
+            content="Webhook authentication is not configured.",
+            status_code=503,
+        )
+
+    form = await request.form()
+    form_data = {key: str(value) for key, value in form.items()}
+    signature = request.headers.get("X-Twilio-Signature", "")
+
+    validator = RequestValidator(auth_token)
+    if not validator.validate(canonical_url, form_data, signature):
+        return Response(status_code=403)
+
+    sender = form_data.get("From", "").strip()
+    body = form_data.get("Body", "").strip()
+    message_sid = form_data.get("MessageSid", "").strip()
+
+    if (
+        not sender.startswith("whatsapp:+")
+        or not body
+        or not message_sid
+    ):
+        return twiml_response(
+            "Sorry, I couldn't read your message. Please send it again."
+        )
+
+    # A duplicate webhook delivery must never execute a customer action twice.
+    if not claim_twilio_message(message_sid):
+        return twiml_response()
+
+    session = get_whatsapp_session(sender)
+
+    if session is None:
+        create_pending_session(sender)
+        return await send_whatsapp_reply(request, sender,
+            "Hello! I can help with your delivery. "
+            "Please enter your AWB (tracking number) to get started."
+        )
+
+    if session["verification_status"] != "verified":
+        pending_awb = session.get("awb")
+
+        # Step 1: receive AWB and retrieve the shipment's registered pincode.
+        if not pending_awb:
+            # A pending session may already exist when the customer sends
+            # their first greeting. Do not mistake greetings for an AWB.
+            normalized_message = body.strip().lower().strip(".,!?;:")
+            greeting_messages = {
+                "hi", "hello", "hey", "hii", "hiii",
+                "good morning", "good afternoon", "good evening",
+                "start", "namaste", "नमस्ते", "வணக்கம்",
+            }
+
+            if normalized_message in greeting_messages:
+                return await send_whatsapp_reply(request, sender,
+                    "Hello! I can help with your delivery. "
+                    "Please enter your AWB (tracking number) to get started."
+                )
+
+            awb = body.strip()
+
+            if (
+                len(awb) < 5
+                or len(awb) > 100
+                or any(character.isspace() for character in awb)
+            ):
+                return await send_whatsapp_reply(request, sender,
+                    "That tracking number doesn't look valid. "
+                    "Please enter your AWB (tracking number)."
+                )
+
+            tms_client = get_tms_client(request)
+
+            try:
+                shipment = await tms_client.get_shipment(awb)
+            except Exception:
+                return await send_whatsapp_reply(request, sender,
+                    "I can't check that tracking number right now. "
+                    "Please try again shortly."
+                )
+
+            if (
+                not isinstance(shipment, dict)
+                or shipment.get("status") != "NDR"
+            ):
+                return await send_whatsapp_reply(request, sender,
+                    "I couldn't find an eligible failed delivery for that AWB. "
+                    "Please check the number and try again."
+                )
+
+            address = shipment.get("address")
+            expected_pincode = (
+                address.get("pincode")
+                if isinstance(address, dict)
+                else None
+            )
+
+            if (
+                expected_pincode is None
+                or not str(expected_pincode).strip().isdigit()
+                or len(str(expected_pincode).strip()) != 6
+            ):
+                return await send_whatsapp_reply(request, sender,
+                    "I can't verify this shipment automatically. "
+                    "Please contact delivery support."
+                )
+
+            if not set_pending_awb(sender, awb):
+                return await send_whatsapp_reply(request, sender,
+                    "Your verification session expired. "
+                    "Please send START to begin again."
+                )
+
+            return await send_whatsapp_reply(request, sender,
+                "Thank you. Please enter the 6-digit delivery pincode "
+                "registered with this shipment."
+            )
+
+        # Step 2: compare the entered pincode with the shipment address.
+        submitted_pincode = "".join(body.split())
+
+        if (
+            not submitted_pincode.isdigit()
+            or len(submitted_pincode) != 6
+        ):
+            return await send_whatsapp_reply(request, sender,
+                "Please enter the 6-digit delivery pincode."
+            )
+
+        tms_client = get_tms_client(request)
+
+        try:
+            shipment = await tms_client.get_shipment(pending_awb)
+        except Exception:
+            return await send_whatsapp_reply(request, sender,
+                "I can't verify the pincode right now. "
+                "Please try again shortly."
+            )
+
+        address = (
+            shipment.get("address")
+            if isinstance(shipment, dict)
+            else None
+        )
+        expected_pincode = (
+            str(address.get("pincode", "")).strip()
+            if isinstance(address, dict)
+            else ""
+        )
+
+        if (
+            not expected_pincode
+            or not secrets.compare_digest(
+                submitted_pincode,
+                expected_pincode,
+            )
+        ):
+            return await send_whatsapp_reply(request, sender,
+                "That pincode doesn't match the delivery details. "
+                "Please check and enter the correct 6-digit pincode."
+            )
+
+        if not verify_whatsapp_session(sender, pending_awb):
+            return await send_whatsapp_reply(request, sender,
+                "Your verification session expired. "
+                "Please send START to begin again."
+            )
+
+        return await send_whatsapp_reply(request, sender,
+            "Your delivery details have been verified. "
+            "How can I help you with your delivery?"
+        )
+
+    # Verified sender: process the message using the existing AI workflow.
+    normalized_awb = session.get("awb")
+
+    if not normalized_awb:
+        return await send_whatsapp_reply(request, sender,
+            "Your session needs to be restarted. Please send START."
+        )
+
+    if not begin_reply_processing(normalized_awb):
+        return await send_whatsapp_reply(request, sender,
+            "I'm already processing your previous message. "
+            "Please wait a moment."
+        )
+
+    try:
+        detected = classify_intent(body)
+        is_opt_out = detected.get("intent") == "opt_out"
+        tms_client = None
+
+        if not is_opt_out:
+            tms_client = get_tms_client(request)
+            shipment = await tms_client.get_shipment(normalized_awb)
+
+            if (
+                not isinstance(shipment, dict)
+                or shipment.get("status") != "NDR"
+            ):
+                abort_reply_processing(normalized_awb)
+                return await send_whatsapp_reply(request, sender,
+                    "This shipment is no longer eligible for NDR rescue."
+                )
+
+        state = get_conversation(normalized_awb)
+        if state is None:
+            state = new_conversation()
+
+        result = await process_customer_message(
+            tms_client=tms_client,
+            state=state,
+            message=body,
+            awb=normalized_awb,
+        )
+
+        updated_state = result.get("state")
+        if not isinstance(updated_state, dict):
+            raise RuntimeError(
+                "Conversation processing returned an invalid state."
+            )
+
+        save_conversation(normalized_awb, updated_state)
+
+        action = result.get("action", "continue")
+        agent_reply = result.get("reply") or "No response was returned."
+
+        save_conversation_messages(
+            awb=normalized_awb,
+            customer_message=body,
+            agent_reply=agent_reply,
+            action=action,
+            conversation_status=updated_state.get("status"),
+            current_step=updated_state.get("step"),
+        )
+
+        update_conversation_reminder(normalized_awb, updated_state)
+
+        safe_event_names = {
+            "opt_out": "CUSTOMER_OPTED_OUT",
+            "ignore": "CUSTOMER_MESSAGE_IGNORED",
+            "address_updated": "ADDRESS_UPDATED",
+            "reattempt_scheduled": "REATTEMPT_SCHEDULED",
+            "human_takeover": "HUMAN_TAKEOVER",
+            "address_validation_required": "ADDRESS_VALIDATION_STARTED",
+            "ask_customer_confirmation": "CUSTOMER_CONFIRMATION_REQUESTED",
+            "continue": "CUSTOMER_MESSAGE_PROCESSED",
+        }
+
+        record_shipment_event(
+            awb=normalized_awb,
+            source="whatsapp",
+            event=safe_event_names.get(
+                action,
+                "CUSTOMER_INTERACTION",
+            ),
+            status=updated_state.get("status"),
+            summary="WhatsApp customer interaction processed.",
+        )
+
+        return await send_whatsapp_reply(request, sender, agent_reply)
+
+    except Exception:
+        abort_reply_processing(normalized_awb)
+        return await send_whatsapp_reply(request, sender,
+            "Sorry, I'm having trouble processing your request. "
+            "Please try again or contact delivery support."
+        )
+
 
 
 def ensure_eval_enabled():
     enabled = os.getenv(
-        "ENABLE_EVAL_ENDPOINTS", "false"
+        "ENABLE_EVAL_ENDPOINTS",
+        "false",
     ).strip().lower()
 
     if enabled not in {"true", "1", "yes"}:
@@ -675,8 +1166,12 @@ async def start_eval_conversation(
     ensure_eval_enabled()
 
     awb = payload.awb.strip()
+
     if not awb:
-        raise HTTPException(status_code=400, detail="AWB is required.")
+        raise HTTPException(
+            status_code=400,
+            detail="AWB is required.",
+        )
 
     key_fingerprint = hashlib.sha256(
         payload.tms_api_key.encode("utf-8")
@@ -688,11 +1183,13 @@ async def start_eval_conversation(
     if tms_client is None:
         try:
             tms_client = TMSClient(api_key=payload.tms_api_key)
+
         except ValueError:
             raise HTTPException(
                 status_code=503,
                 detail="TMS configuration is incomplete.",
             )
+
         eval_clients[key_fingerprint] = tms_client
 
     try:
@@ -711,6 +1208,7 @@ async def start_eval_conversation(
             )
 
         conversation_id = str(uuid.uuid4())
+
         request.app.state.eval_sessions[conversation_id] = {
             "awb": awb,
             "state": new_conversation(),
@@ -732,6 +1230,7 @@ async def start_eval_conversation(
 
     except HTTPException:
         raise
+
     except Exception as error:
         handle_tms_error(error)
 
@@ -745,6 +1244,7 @@ async def send_eval_message(
     ensure_eval_enabled()
 
     session = request.app.state.eval_sessions.get(conversation_id)
+
     if session is None:
         raise HTTPException(
             status_code=404,
@@ -760,6 +1260,7 @@ async def send_eval_message(
         )
 
         updated_state = result.get("state")
+
         if not isinstance(updated_state, dict):
             raise HTTPException(
                 status_code=500,
@@ -773,7 +1274,12 @@ async def send_eval_message(
 
     except HTTPException:
         raise
+
     except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error))
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        )
+
     except Exception as error:
         handle_tms_error(error)

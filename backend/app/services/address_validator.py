@@ -2,6 +2,72 @@
 import re
 
 
+INDIAN_STATE_SUFFIXES = {
+    "andhra pradesh",
+    "arunachal pradesh",
+    "assam",
+    "bihar",
+    "chhattisgarh",
+    "goa",
+    "gujarat",
+    "haryana",
+    "himachal pradesh",
+    "jharkhand",
+    "karnataka",
+    "kerala",
+    "madhya pradesh",
+    "maharashtra",
+    "manipur",
+    "meghalaya",
+    "mizoram",
+    "nagaland",
+    "odisha",
+    "punjab",
+    "rajasthan",
+    "sikkim",
+    "tamil nadu",
+    "telangana",
+    "tripura",
+    "uttar pradesh",
+    "uttarakhand",
+    "west bengal",
+    "andaman and nicobar islands",
+    "chandigarh",
+    "dadra and nagar haveli and daman and diu",
+    "delhi",
+    "jammu and kashmir",
+    "ladakh",
+    "lakshadweep",
+    "puducherry",
+}
+
+
+def clean_address_line1(line1: str, city: str) -> str:
+    """Remove duplicated city, state and embedded pincode suffixes."""
+
+    parts = [part.strip() for part in line1.split(",") if part.strip()]
+
+    while parts:
+        last = parts[-1].strip()
+        normalized = last.casefold()
+
+        if re.fullmatch(r"\d{6}", last):
+            parts.pop()
+            continue
+
+        if normalized == city.strip().casefold():
+            parts.pop()
+            continue
+
+        if normalized in INDIAN_STATE_SUFFIXES:
+            parts.pop()
+            continue
+
+        break
+
+    return ", ".join(parts).strip(" ,")
+
+
 async def validate_customer_address(
     tms_client,
     address: dict,
@@ -13,14 +79,15 @@ async def validate_customer_address(
     Does not update the shipment.
     """
 
-    required_fields = [
-        "line1",
-        "landmark",
-        "city",
-        "pincode",
-    ]
+    if not isinstance(address, dict):
+        return {
+            "valid": False,
+            "serviceable": False,
+            "message": "Please provide valid address details.",
+        }
 
-    # Check that all required fields are present.
+    required_fields = ["line1", "landmark", "city", "pincode"]
+
     for field in required_fields:
         value = address.get(field)
 
@@ -31,17 +98,18 @@ async def validate_customer_address(
                 "message": f"Missing required address field: {field}.",
             }
 
-    line1 = address["line1"].strip()
-    landmark = address["landmark"].strip()
     city = address["city"].strip()
+    line1 = clean_address_line1(address["line1"].strip(), city)
+    landmark = address["landmark"].strip()
     pincode = address["pincode"].strip()
 
-    # Basic address checks.
     if len(line1) < 5:
         return {
             "valid": False,
             "serviceable": False,
-            "message": "Please provide a more complete house and street address.",
+            "message": (
+                "Please provide only your house number and street address."
+            ),
         }
 
     if len(landmark) < 2:
@@ -65,15 +133,23 @@ async def validate_customer_address(
             "message": "Pincode must contain exactly six digits.",
         }
 
-    # Check pincode with the TMS.
     try:
         pincode_result = await tms_client.check_pincode(pincode)
-
     except Exception:
         return {
             "valid": False,
             "serviceable": False,
-            "message": "We could not verify this pincode right now. Please try again later.",
+            "message": (
+                "We could not verify this pincode right now. "
+                "Please try again later."
+            ),
+        }
+
+    if not isinstance(pincode_result, dict):
+        return {
+            "valid": False,
+            "serviceable": False,
+            "message": "We could not verify this pincode right now.",
         }
 
     if not pincode_result.get("valid", False):

@@ -1,6 +1,9 @@
 
 from backend.app.agents.conversation_manager import process_message
 from backend.app.agents.intent_classifier import classify_intent
+from backend.app.agents.llm_intent_classifier import (
+    classify_intent_with_gemini,
+)
 
 from backend.app.database.operation_store import (
     claim_operation,
@@ -34,7 +37,6 @@ async def execute_tms_operation(
 
     payload = payload or {}
 
-    # STOP must suppress messages before attempting any external write.
     if action == "opt_out":
         state["status"] = "opted_out"
         state["step"] = None
@@ -46,7 +48,6 @@ async def execute_tms_operation(
             "reply": "You will no longer receive delivery messages from us.",
         }
 
-        # Without a valid AWB, retain local opt-out and skip TMS writeback.
         if not isinstance(awb, str) or not awb.strip():
             return opt_out_response
 
@@ -64,7 +65,6 @@ async def execute_tms_operation(
                 action=action,
             )
 
-            # Never retry an existing or uncertain STOP write automatically.
             if not claim["claimed"]:
                 return opt_out_response
 
@@ -80,8 +80,6 @@ async def execute_tms_operation(
             )
 
         except Exception:
-            # Keep local opt-out even when TMS or operation tracking fails.
-            # Record uncertainty when an operation was successfully claimed.
             if operation_key is not None:
                 try:
                     update_operation(
@@ -101,7 +99,10 @@ async def execute_tms_operation(
         return {
             "state": state,
             "action": "human_takeover",
-            "reply": "We could not verify your shipment. Our support team will assist you.",
+            "reply": (
+                "We could not verify your shipment. "
+                "Our support team will assist you."
+            ),
         }
 
     operation_key = create_operation_key(
@@ -129,7 +130,10 @@ async def execute_tms_operation(
         return {
             "state": state,
             "action": "human_takeover",
-            "reply": "Your request needs verification. Our support team will assist you.",
+            "reply": (
+                "Your request needs verification. "
+                "Our support team will assist you."
+            ),
         }
 
     try:
@@ -202,12 +206,16 @@ async def process_customer_message(
 ) -> dict:
     """
     Connect the conversation manager to persistent TMS workflows.
+
+    Gemini is used only when the deterministic classifier cannot
+    identify a new intent. Existing conversation steps and all
+    TMS operations remain controlled by deterministic workflows.
     """
 
     if not isinstance(message, str) or not message.strip():
         return process_message(state, message)
 
-    # STOP takes priority over every pending workflow.
+    # Always check STOP locally before any AI call or other workflow.
     detected = classify_intent(message)
 
     if detected["intent"] == "opt_out":
@@ -225,6 +233,7 @@ async def process_customer_message(
 
     current_step = state.get("step")
 
+    # Existing confirmation workflows take priority over AI intent detection.
     if current_step == "awaiting_address_confirmation":
         return await confirm_address_update(
             tms_client=tms_client,
@@ -241,7 +250,19 @@ async def process_customer_message(
             customer_answer=message,
         )
 
-    result = process_message(state, message)
+    # Only ask Gemini to interpret an unknown message at the start
+    # of a conversation, not while collecting workflow details.
+    if current_step is None and detected["intent"] == "unknown":
+        ai_detected = await classify_intent_with_gemini(message)
+
+        if ai_detected.get("intent") != "unknown":
+            detected = ai_detected
+
+    result = process_message(
+        state,
+        message,
+        detected_intent=detected,
+    )
 
     if result.get("action") == "address_validation_required":
         return await prepare_address_confirmation(

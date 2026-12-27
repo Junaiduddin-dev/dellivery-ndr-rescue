@@ -1,6 +1,7 @@
 
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
+import unicodedata
 
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -10,6 +11,45 @@ ALLOWED_SLOTS = {
     "afternoon",
     "evening",
 }
+
+SLOT_ALIASES = {
+    # Morning
+    "morning": "morning",
+    "subah": "morning",
+    "सुबह": "morning",
+    "प्रातः": "morning",
+    "காலை": "morning",
+    "காலையில்": "morning",
+
+    # Afternoon
+    "afternoon": "afternoon",
+    "dopahar": "afternoon",
+    "दोपहर": "afternoon",
+    "दोपहर में": "afternoon",
+    "மதியம்": "afternoon",
+    "மதியத்தில்": "afternoon",
+
+    # Evening
+    "evening": "evening",
+    "shaam": "evening",
+    "sham": "evening",
+    "शाम": "evening",
+    "शाम को": "evening",
+    "மாலை": "evening",
+    "மாலையில்": "evening",
+}
+
+
+def normalize_slot(slot: str) -> str | None:
+    """Convert supported English, Hindi, Hinglish and Tamil slot names."""
+
+    if not isinstance(slot, str):
+        return None
+
+    normalized = unicodedata.normalize("NFKC", slot).strip().lower()
+    normalized = " ".join(normalized.split())
+
+    return SLOT_ALIASES.get(normalized)
 
 
 def validate_reattempt(
@@ -24,6 +64,7 @@ def validate_reattempt(
     - Today to three days ahead (IST).
     - Sunday is not allowed.
     - Only morning, afternoon and evening slots.
+    - Supports English, Hindi, Hinglish and Tamil slot names.
     """
 
     try:
@@ -61,13 +102,7 @@ def validate_reattempt(
             "message": "Sunday delivery is not available.",
         }
 
-    if not isinstance(slot, str):
-        return {
-            "valid": False,
-            "message": "Choose morning, afternoon or evening.",
-        }
-
-    normalized_slot = slot.strip().lower()
+    normalized_slot = normalize_slot(slot)
 
     if normalized_slot not in ALLOWED_SLOTS:
         return {

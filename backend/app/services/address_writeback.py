@@ -4,6 +4,26 @@ from backend.app.services.address_validator import (
 )
 
 
+def _address_matches(actual: dict, expected: dict) -> bool:
+    """Compare all address fields returned by the TMS."""
+
+    if not isinstance(actual, dict):
+        return False
+
+    for field in ("line1", "landmark", "city", "pincode"):
+        actual_value = actual.get(field)
+
+        if actual_value is None:
+            return False
+
+        if str(actual_value).strip().casefold() != str(
+            expected[field]
+        ).strip().casefold():
+            return False
+
+    return True
+
+
 async def process_address_update(
     tms_client,
     awb: str,
@@ -11,9 +31,7 @@ async def process_address_update(
     confirmed: bool = False,
     idempotency_key: str | None = None,
 ) -> dict:
-    """
-    Safely validate and update a shipment address.
-    """
+    """Validate, confirm, write and independently verify an address."""
 
     if not isinstance(awb, str) or not awb.strip():
         return {
@@ -52,7 +70,7 @@ async def process_address_update(
         }
 
     try:
-        result = await tms_client.update_address(
+        await tms_client.update_address(
             awb=awb,
             line1=verified_address["line1"],
             landmark=verified_address["landmark"],
@@ -60,14 +78,43 @@ async def process_address_update(
             pincode=verified_address["pincode"],
             idempotency_key=idempotency_key,
         )
-
     except Exception:
         return {
             "status": "failed",
             "action": "human_takeover",
             "message": (
-                "We could not update your address right now. "
-                "Our support team will assist you."
+                "We could not confirm the address update. "
+                "Our support team will verify it and assist you."
+            ),
+        }
+
+    # A successful POST response alone is not proof that the
+    # correct address was saved. Read the shipment back.
+    try:
+        shipment = await tms_client.get_shipment(awb)
+
+        if not isinstance(shipment, dict):
+            raise ValueError("Unexpected shipment response.")
+
+        saved_address = shipment.get("address")
+
+        if not _address_matches(saved_address, verified_address):
+            return {
+                "status": "verification_failed",
+                "action": "human_takeover",
+                "message": (
+                    "We could not verify the saved delivery address. "
+                    "Our support team will check it and assist you."
+                ),
+            }
+
+    except Exception:
+        return {
+            "status": "verification_failed",
+            "action": "human_takeover",
+            "message": (
+                "We could not verify the saved delivery address. "
+                "Our support team will check it and assist you."
             ),
         }
 
@@ -75,6 +122,5 @@ async def process_address_update(
         "status": "success",
         "action": "address_updated",
         "address": verified_address,
-        "tms_result": result,
         "message": "Your delivery address has been updated successfully.",
     }

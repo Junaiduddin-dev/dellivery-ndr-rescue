@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertCircle,
@@ -75,6 +75,7 @@ function StatusBadge({ status }) {
 function App() {
   const [shipments, setShipments] = useState([]);
   const [selectedShipment, setSelectedShipment] = useState(null);
+  const [showShipmentDetails, setShowShipmentDetails] = useState(false);
 
   const [currentPage, setCurrentPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
@@ -95,6 +96,8 @@ function App() {
 
   const [isSending, setIsSending] = useState(false);
   const [conversationError, setConversationError] = useState("");
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const historyRequestRef = useRef(0);
 
   const [settings, setSettings] = useState({
     notifications: true,
@@ -311,11 +314,6 @@ function App() {
         );
       }
 
-      const time = new Date().toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-
       await loadConversationHistory(awb);
       setMessage("");
     } catch (error) {
@@ -395,7 +393,10 @@ function App() {
   }
 
   async function loadConversationHistory(awb) {
+    const requestId = ++historyRequestRef.current;
+
     try {
+      setHistoryLoading(true);
       setConversationError("");
       const response = await fetch(
         `/api/conversations/${encodeURIComponent(awb)}/history`
@@ -407,6 +408,8 @@ function App() {
 
       const data = await response.json();
       const history = Array.isArray(data.messages) ? data.messages : [];
+
+      if (requestId !== historyRequestRef.current) return;
 
       setMessages(
         history.map((item) => ({
@@ -421,19 +424,34 @@ function App() {
         }))
       );
     } catch (error) {
+      if (requestId !== historyRequestRef.current) return;
       setMessages([]);
       setConversationError(
         error.message || "Unable to load conversation history."
       );
+    } finally {
+      if (requestId === historyRequestRef.current) {
+        setHistoryLoading(false);
+      }
     }
   }
+
+  useEffect(() => {
+    if (selectedShipment?.awb) {
+      loadConversationHistory(selectedShipment.awb);
+    } else {
+      // Invalidate any in-flight history request when no shipment is selected.
+      // The conversation panel is hidden in this state, and selectShipment()
+      // clears messages before opening another conversation.
+      historyRequestRef.current += 1;
+    }
+  }, [selectedShipment?.awb]);
 
   function selectShipment(shipment) {
     setSelectedShipment(shipment);
     setMessages([]);
     setConversationError("");
     setMessage("");
-    loadConversationHistory(shipment.awb);
   }
 
   return (
@@ -589,6 +607,92 @@ function App() {
                 </span>
               </section>
 
+              {showShipmentDetails && selectedShipment && (
+                <section className="panel shipment-detail-panel">
+                  <div className="shipment-detail-header">
+                    <div>
+                      <div className="eyebrow">SHIPMENT OVERVIEW</div>
+                      <h2>Shipment details</h2>
+                      <p>Tracking reference: {selectedShipment.awb}</p>
+                    </div>
+                    <div className="shipment-detail-header-actions">
+                      <StatusBadge status={selectedShipment.status} />
+                      <button
+                        type="button"
+                        className="secondary-button compact"
+                        onClick={() => setShowShipmentDetails(false)}
+                      >
+                        Close
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="shipment-detail-grid">
+                    <div className="shipment-detail-card">
+                      <span className="shipment-detail-label">NDR reason</span>
+                      <strong>{selectedShipment.reason}</strong>
+                    </div>
+                    <div className="shipment-detail-card">
+                      <span className="shipment-detail-label">COD amount</span>
+                      <strong>{selectedShipment.amount}</strong>
+                    </div>
+                    <div className="shipment-detail-card">
+                      <span className="shipment-detail-label">Payment mode</span>
+                      <strong>{selectedShipment.paymentMode}</strong>
+                    </div>
+                    <div className="shipment-detail-card">
+                      <span className="shipment-detail-label">Delivery attempt</span>
+                      <strong>{selectedShipment.attemptNo}</strong>
+                    </div>
+                    <div className="shipment-detail-card">
+                      <span className="shipment-detail-label">Customer language</span>
+                      <strong>{selectedShipment.language}</strong>
+                    </div>
+                    <div className="shipment-detail-card">
+                      <span className="shipment-detail-label">Customer information</span>
+                      <strong>Not provided by TMS endpoint</strong>
+                    </div>
+                  </div>
+
+                  <div className="shipment-history">
+                    <div className="shipment-history-title">
+                      <Clock3 size={17} />
+                      <div>
+                        <strong>Latest delivery attempt</strong>
+                        <span>Available event information from the TMS response</span>
+                      </div>
+                    </div>
+                    <div className="shipment-history-event">
+                      <span className="shipment-history-marker" />
+                      <div>
+                        <strong>Delivery attempt recorded</strong>
+                        <p>{selectedShipment.reason}</p>
+                        <span>{selectedShipment.time}</span>
+                      </div>
+                    </div>
+                    <p className="shipment-history-note">
+                      The current NDR endpoint provides the latest attempt details, not a complete courier scan history.
+                    </p>
+                  </div>
+
+                  <div className="shipment-detail-footer">
+                    <span className="demo-caption">Customer contact details and full tracking history are not available from this endpoint.</span>
+                    <button
+                      type="button"
+                      className="takeover-button"
+                      onClick={() => {
+                        selectShipment(selectedShipment);
+                        setActiveNav("Conversations");
+                        setShowShipmentDetails(false);
+                      }}
+                    >
+                      <MessageCircle size={16} />
+                      Open conversation
+                    </button>
+                  </div>
+                </section>
+              )}
+
               <section className="panel shipments-panel">
                 <div className="panel-heading shipments-heading">
                   <div>
@@ -679,9 +783,14 @@ function App() {
                         filteredShipments.map((shipment) => (
                           <tr
                             key={shipment.awb}
+                            className={
+                              selectedShipment?.awb === shipment.awb
+                                ? "selected-row"
+                                : ""
+                            }
                             onClick={() => {
-                              selectShipment(shipment);
-                              setActiveNav("Conversations");
+                              setSelectedShipment(shipment);
+                              setShowShipmentDetails(true);
                             }}
                           >
                             <td>
@@ -716,11 +825,14 @@ function App() {
 
                             <td>
                               <button
+                                type="button"
                                 className="row-action"
+                                aria-label={`View details for ${shipment.awb}`}
                                 onClick={(event) => {
+                                  event.preventDefault();
                                   event.stopPropagation();
-                                  selectShipment(shipment);
-                                  setActiveNav("Conversations");
+                                  setSelectedShipment(shipment);
+                                  setShowShipmentDetails(true);
                                 }}
                               >
                                 <ChevronRight size={17} />
@@ -778,6 +890,7 @@ function App() {
                   </div>
                 </div>
               </section>
+
             </>
           )}
 
@@ -788,146 +901,166 @@ function App() {
                 <div>
                   <div className="eyebrow">WORKSPACE</div>
                   <h1>Conversations</h1>
-                  <p>
-                    Manage customer conversations through the
-                    backend agent.
-                  </p>
+                  <p>Review customer messages and test the NDR rescue agent.</p>
                 </div>
-
                 <button
                   className="secondary-button"
                   onClick={() => setActiveNav("Shipments")}
                 >
-                  Browse shipments
+                  <Package size={16} /> Browse shipments
                 </button>
               </section>
 
-              <section className="panel" style={{ padding: 20 }}>
-                <div className="panel-heading">
-                  <div>
-                    <h2>Conversation workspace</h2>
-                    <p>
-                      Select a shipment to start or continue a
-                      conversation.
-                    </p>
+              <section className="conversation-workspace">
+                <aside className="panel conversation-inbox">
+                  <div className="conversation-inbox-heading">
+                    <div>
+                      <h2>NDR inbox</h2>
+                      <p>{filteredShipments.length} shipments on this page</p>
+                    </div>
+                    <MessageCircle size={19} />
                   </div>
-                </div>
-
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns:
-                      "minmax(220px, 0.8fr) minmax(280px, 1.2fr)",
-                    gap: 20,
-                  }}
-                >
-                  <div style={{ display: "grid", gap: 8 }}>
-                    {filteredShipments.map((shipment) => (
+                  <div className="conversation-inbox-list">
+                    {isLoading && <div className="empty-state">Loading shipments...</div>}
+                    {!isLoading && loadError && (
+                      <div className="empty-state">{loadError}</div>
+                    )}
+                    {!isLoading && !loadError && filteredShipments.map((shipment) => (
                       <button
+                        type="button"
                         key={shipment.awb}
-                        className="secondary-button"
+                        className={`conversation-inbox-item ${selectedShipment?.awb === shipment.awb ? "active" : ""}`}
                         onClick={() => selectShipment(shipment)}
                       >
-                        {shipment.awb} — {shipment.reason}
+                        <span className={`customer-avatar ${shipment.color}`}>{shipment.initials}</span>
+                        <span className="conversation-inbox-copy">
+                          <strong>{shipment.awb}</strong>
+                          <small>{shipment.reason}</small>
+                          <small>{shipment.language} · {shipment.paymentMode}</small>
+                        </span>
+                        <ChevronRight size={16} />
                       </button>
                     ))}
-                  </div>
-
-                  <div>
-                    {!selectedShipment ? (
-                      <div className="empty-state">
-                        Select a shipment to view its conversation.
-                      </div>
-                    ) : (
-                      <>
-                        <h2>{selectedShipment.awb}</h2>
-
-                        <p>
-                          {selectedShipment.paymentMode} ·{" "}
-                          {selectedShipment.amount}
-                        </p>
-
-                        <div
-                          className="message-list"
-                          style={{
-                            minHeight: 220,
-                            maxHeight: 360,
-                            overflowY: "auto",
-                          }}
-                        >
-                          {messages.length === 0 && (
-                            <div className="empty-state">
-                              No messages displayed in this browser
-                              session. Send a message to continue.
-                            </div>
-                          )}
-
-                          {messages.map((item, index) => (
-                            <div
-                              key={`${index}-${item.time}`}
-                              className={`message-row ${item.sender}`}
-                            >
-                              <div className="message-bubble">
-                                <p>{item.text}</p>
-                                <span>{item.time}</span>
-
-                                {item.action && (
-                                  <span>Action: {item.action}</span>
-                                )}
-
-                                {item.currentStep && (
-                                  <span>
-                                    Step: {item.currentStep}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-
-                        {conversationError && (
-                          <div className="demo-notice">
-                            <AlertCircle size={16} />
-                            <span>{conversationError}</span>
-                          </div>
-                        )}
-
-                        <form
-                          className="message-composer"
-                          onSubmit={(event) => {
-                            event.preventDefault();
-                            sendMessage();
-                          }}
-                        >
-                          <input
-                            value={message}
-                            onChange={(event) =>
-                              setMessage(event.target.value)
-                            }
-                            placeholder="Enter a test customer message..."
-                            disabled={isSending}
-                          />
-
-                          <button
-                            type="submit"
-                            disabled={isSending || !message.trim()}
-                          >
-                            {isSending ? "..." : <Send size={17} />}
-                          </button>
-                        </form>
-
-                        <p className="demo-caption">
-                          Backend messaging connected. Human takeover
-                          remains UI-only.
-                        </p>
-                      </>
+                    {!isLoading && !loadError && filteredShipments.length === 0 && (
+                      <div className="empty-state">No shipments found.</div>
                     )}
                   </div>
-                </div>
+                  <div className="conversation-inbox-footer">
+                    <span>Page {currentPage} of {totalPages}</span>
+                    <div className="pagination-controls">
+                      <button
+                        type="button"
+                        className="secondary-button compact"
+                        disabled={currentPage <= 1 || isLoading}
+                        onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                      >Previous</button>
+                      <button
+                        type="button"
+                        className="secondary-button compact"
+                        disabled={!nextPage || isLoading}
+                        onClick={() => nextPage && setCurrentPage(nextPage)}
+                      >Next</button>
+                    </div>
+                  </div>
+                </aside>
+
+                <section className="panel conversation-panel conversation-detail-panel">
+                  {!selectedShipment ? (
+                    <div className="empty-state conversation-empty">
+                      Select a shipment from the inbox to view its conversation.
+                    </div>
+                  ) : (
+                    <>
+                      <div className="panel-heading">
+                        <div>
+                          <div className="eyebrow">CUSTOMER THREAD</div>
+                          <h2>{selectedShipment.awb}</h2>
+                          <p>{selectedShipment.reason}</p>
+                        </div>
+                        <StatusBadge status={selectedShipment.status} />
+                      </div>
+
+                      <div className="conversation-customer">
+                        <div className={`customer-avatar large ${selectedShipment.color}`}>
+                          {selectedShipment.initials}
+                        </div>
+                        <div>
+                          <strong>{selectedShipment.customer}</strong>
+                          <span>{selectedShipment.awb} · {selectedShipment.language}</span>
+                          <span>Payment: {selectedShipment.paymentMode} · Attempt: {selectedShipment.attemptNo}</span>
+                          <span>COD amount: {selectedShipment.amount}</span>
+                        </div>
+                        <div className="conversation-time">
+                          <Clock3 size={14} /> {selectedShipment.time}
+                        </div>
+                      </div>
+
+                      <div className="message-list" aria-live="polite">
+                        {historyLoading && <div className="empty-state">Loading conversation history...</div>}
+                        {!historyLoading && messages.length === 0 && (
+                          <div className="empty-state">
+                            No messages yet. Send a test customer message to start this conversation.
+                          </div>
+                        )}
+                        {!historyLoading && messages.map((item, index) => (
+                          <div
+                            key={`${selectedShipment.awb}-${index}-${item.time}`}
+                            className={`message-row ${item.sender === "customer" ? "customer" : "agent"}`}
+                          >
+                            <div className="message-bubble">
+                              <p>{item.text}</p>
+                              <span>{item.time}</span>
+                              {item.action && <span>Action: {item.action}</span>}
+                              {item.currentStep && <span>Step: {item.currentStep}</span>}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {conversationError && (
+                        <div className="demo-notice" role="alert">
+                          <AlertCircle size={16} />
+                          <span>{conversationError}</span>
+                        </div>
+                      )}
+
+                      <form
+                        className="message-composer"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          sendMessage();
+                        }}
+                      >
+                        <input
+                          type="text"
+                          aria-label="Customer test message"
+                          placeholder="Type a customer message..."
+                          value={message}
+                          onChange={(event) => setMessage(event.target.value)}
+                          disabled={isSending}
+                        />
+                        <button
+                          type="submit"
+                          aria-label="Send message"
+                          disabled={isSending || !message.trim()}
+                        >
+                          {isSending ? "..." : <Send size={17} />}
+                        </button>
+                      </form>
+
+                      <div className="conversation-actions">
+                        <span className="demo-caption">
+                          Test messages are processed by the backend agent. Customer delivery is simulated in this workspace.
+                        </span>
+                      </div>
+                    </>
+                  )}
+                </section>
               </section>
             </>
           )}
-                    {/* CUSTOMERS PAGE */}
+
+          {/* CUSTOMERS PAGE */}
           {activeNav === "Customers" && (
             <>
               <section className="page-heading">

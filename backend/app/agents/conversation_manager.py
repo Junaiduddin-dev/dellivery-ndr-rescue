@@ -1,4 +1,3 @@
-
 from copy import deepcopy
 
 from backend.app.agents.intent_classifier import classify_intent
@@ -209,7 +208,11 @@ def response(
     }
 
 
-def process_message(state: dict, message: str) -> dict:
+def process_message(
+    state: dict,
+    message: str,
+    detected_intent: dict | None = None,
+) -> dict:
     state = deepcopy(state)
 
     # Do not process additional messages after opt-out.
@@ -236,7 +239,7 @@ def process_message(state: dict, message: str) -> dict:
 
     language = state.get("language", "english")
 
-    # STOP is checked before all other conversation steps.
+    # STOP is always classified locally before any AI intent override.
     detected = classify_intent(message)
 
     if detected["intent"] == "opt_out":
@@ -250,6 +253,24 @@ def process_message(state: dict, message: str) -> dict:
             get_message("opt_out", language),
             "opt_out",
         )
+
+    # Accept supported Gemini intents only after STOP handling.
+    allowed_intents = {
+        "reschedule",
+        "address_update",
+        "switch_prepaid",
+        "not_ordered",
+        "refusal",
+        "human_help",
+        "abusive",
+        "unknown",
+    }
+
+    if (
+        isinstance(detected_intent, dict)
+        and detected_intent.get("intent") in allowed_intents
+    ):
+        detected = detected_intent
 
     if state.get("status") == "closed":
         return response(
@@ -403,7 +424,7 @@ def process_message(state: dict, message: str) -> dict:
             "address_validation_required",
         )
 
-    # NEW: Allow the customer to submit a replacement pincode
+    # Allow the customer to submit a replacement pincode
     # after the previous pincode failed TMS serviceability validation.
     if step == "awaiting_address_correction":
         pincode = message.strip()

@@ -13,35 +13,60 @@ INTENT_KEYWORDS = {
         "remove my number",
         "बंद करो",
         "मैसेज मत करो",
-        "செய்தி அனுப்பாதே",
+        "संदेश मत भेजें",
         "நிறுத்து",
     ],
 
     "reschedule": [
+        # English
         "reschedule",
         "another day",
         "deliver tomorrow",
         "deliver later",
         "change delivery date",
         "come tomorrow",
+        "deliver it tomorrow",
+        "please deliver tomorrow",
+
+        # Hinglish
         "kal dopahar ko bhej do",
         "kal dopahar mein aa jao",
         "kal dopahar",
-        "\u0ba8\u0bbe\u0bb3\u0bc8 \u0bae\u0bb1\u0bc1\u0ba8\u0bbe\u0bb3\u0bcd \u0bae\u0bbe\u0bb2\u0bc8 \u0bb5\u0bbe\u0bb0\u0bc1\u0b99\u0bcd\u0b95\u0bb3",
-        "\u0ba8\u0bbe\u0bb3\u0bc8 \u0bae\u0bb1\u0bc1\u0ba8\u0bbe\u0bb3\u0bcd \u0bae\u0ba4\u0bbf\u0baf\u0bae\u0bcd \u0b85\u0ba9\u0bc1\u0baa\u0bcd\u0baa\u0bc1\u0b99\u0bcd\u0b95\u0bb3",
-        "\u0ba8\u0bbe\u0bb3\u0bc8 \u0bae\u0ba4\u0bbf\u0baf\u0bae\u0bcd \u0bb5\u0bbe\u0bb0\u0bc1\u0b99\u0bcd\u0b95\u0bb3",
-        "\u092a\u0930\u0938\u094b\u0902",
-        "\u0915\u0932 \u0936\u093e\u092e \u0915\u094b \u092d\u0947\u091c \u0926\u0940\u091c\u093f\u090f",
-        "\u092a\u0930\u0938\u094b\u0902 \u0936\u093e\u092e \u092e\u0947\u0902 \u0906 \u091c\u093e\u0907\u090f",
-        "\u0ba8\u0bbe\u0bb3\u0bc8 \u0bae\u0bbe\u0bb2\u0bc8 \u0bb5\u0bbe\u0bb0\u0bc1\u0b99\u0bcd\u0b95\u0bb3",
-        "\u0ba8\u0bbe\u0bb3\u0bc8 \u0bae\u0bb1\u0bc1\u0ba8\u0bbe\u0bb3\u0bcd \u0bae\u0bbe\u0bb2\u0bc8 \u0b85\u0ba9\u0bc1\u0baa\u0bcd\u0baa\u0bc1\u0b99\u0bcd\u0b95\u0bb3",
-        "\u0ba8\u0bbe\u0bb3\u0bc8 \u0b95\u0bbe\u0bb2\u0bc8 \u0bb5\u0bbe\u0bb0\u0bc1\u0b99\u0bcd\u0b95\u0bb3",
+        "kal dena",
+        "kal bhejna",
+        "kal deliver karna",
+        "kal delivery kar do",
         "parso",
         "day after tomorrow",
+
+        # Hindi
+        "कल",
         "कल देना",
         "कल भेजना",
-        "बाद में देना",
+        "कल भेज दीजिए",
+        "कल भेजें",
+        "कल डिलीवरी कर दीजिए",
+        "कल डिलीवरी कर देना",
+        "डिलीवरी कल कर दीजिए",
+        "कृपया कल भेजें",
+        "मुझे डिलीवरी की तारीख बदलनी है",
+        "डिलीवरी की तारीख बदलनी है",
+        "डिलीवरी की तारीख बदल दो",
+        "आज डिलीवरी नहीं मिल सकती",
+        "आज डिलीवरी नहीं हो सकती",
+        "आज नहीं, कल डिलीवरी करें",
+        "कल डिलीवर करें",
+        "कल आ जाइए",
+        "परसों",
+        "परसों शाम को भेज दीजिए",
+
+        # Tamil
         "நாளைக்கு கொடுங்கள்",
+        "நாளை மறுநாள் மாலை வாருங்கள்",
+        "நாளை மறுநாள் மதியம் அனுப்புங்கள்",
+        "நாளை மதியம் வாருங்கள்",
+        "நாளை மாலை வாருங்கள்",
+        "நாளை காலை வாருங்கள்",
         "பிறகு வாருங்கள்",
     ],
 
@@ -72,11 +97,15 @@ INTENT_KEYWORDS = {
         "my address is incorrect",
         "my delivery address is incorrect",
         "the address is incorrect",
+
+        # Hindi
         "पता गलत",
         "पता बदलना",
         "नया पता",
         "मेरा पता बदलना",
         "मेरा पता ठीक करना",
+
+        # Tamil
         "சரியான முகவரி",
         "முகவரி தவறு",
         "முகவரியை மாற்ற",
@@ -92,23 +121,23 @@ INTENT_KEYWORDS = {
         "upi payment",
         "prepaid",
         "i want to pay online",
+
+        # Hindi
         "ऑनलाइन पेमेंट",
         "यूपीआई से पेमेंट",
         "ऑनलाइन भुगतान",
+
+        # Tamil
         "ஆன்லைனில் பணம் செலுத்த",
-        "யுபிஐ",
     ],
 
     "not_ordered": [
+        "i never ordered this",
         "i did not order",
-        "i never ordered",
+        "i didn't order",
         "not my order",
-        "i haven't ordered",
-        "i have not ordered",
-        "maine order nahi kiya",
-        "maine nahi mangaya",
         "मैंने ऑर्डर नहीं किया",
-        "मैंने नहीं मंगाया",
+        "मैंने यह ऑर्डर नहीं किया",
         "நான் ஆர்டர் செய்யவில்லை",
     ],
 
@@ -139,6 +168,7 @@ INTENT_KEYWORDS = {
         "representative",
         "किसी से बात कराओ",
         "कस्टमर केयर",
+        "मुझे किसी से बात करनी है",
         "மனிதரிடம் பேச வேண்டும்",
         "வாடிக்கையாளர் சேவை",
     ],
@@ -205,7 +235,6 @@ def classify_intent(message: str) -> dict:
             "message": "Empty or invalid message.",
         }
 
-    # Always prioritize opt-out requests.
     if contains_phrase(normalized, INTENT_KEYWORDS["opt_out"]):
         return {
             "intent": "opt_out",
@@ -213,7 +242,6 @@ def classify_intent(message: str) -> dict:
             "message": "Customer requested no further messages.",
         }
 
-    # Human assistance takes priority over other intents.
     if contains_phrase(normalized, INTENT_KEYWORDS["human_help"]):
         return {
             "intent": "human_help",
@@ -221,7 +249,6 @@ def classify_intent(message: str) -> dict:
             "message": "Customer requested human assistance.",
         }
 
-    # Detect customer intents.
     for intent in [
         "address_update",
         "reschedule",
@@ -236,7 +263,6 @@ def classify_intent(message: str) -> dict:
                 "message": f"Detected customer intent: {intent}.",
             }
 
-    # Check abusive language.
     if contains_phrase(normalized, ABUSIVE_WORDS):
         return {
             "intent": "abusive",
@@ -244,7 +270,6 @@ def classify_intent(message: str) -> dict:
             "message": "Customer message requires human review.",
         }
 
-    # No matching intent.
     return {
         "intent": "unknown",
         "confidence": 0.0,

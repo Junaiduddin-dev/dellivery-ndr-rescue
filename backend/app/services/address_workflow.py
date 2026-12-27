@@ -48,6 +48,11 @@ async def prepare_address_confirmation(
             "reply": result["message"],
         }
 
+    # IMPORTANT:
+    # Save the validated and cleaned address into conversation state.
+    # The confirmation step must use these exact values.
+    state["data"].update(result["address"])
+
     state["step"] = "awaiting_address_confirmation"
     state["data"]["address_confirmation_pending"] = True
 
@@ -94,16 +99,26 @@ async def confirm_address_update(
             "reply": "Please reply YES to confirm the address or NO to cancel.",
         }
 
-    answer = customer_answer.strip().lower()
+    answer = customer_answer.strip().casefold()
 
     yes_answers = {
-        "yes", "yes please", "haan", "han", "ji haan",
-        "à¤¹à¤¾à¤", "à¤¹à¤¾à¤‚", "à®†à®®à¯",
+        "yes",
+        "yes please",
+        "haan",
+        "han",
+        "ji haan",
+        "हाँ",
+        "हां",
+        "ஆம்",
     }
 
     no_answers = {
-        "no", "no thanks", "nahi", "na",
-        "à¤¨à¤¹à¥€à¤‚", "à®‡à®²à¯à®²à¯ˆ",
+        "no",
+        "no thanks",
+        "nahi",
+        "na",
+        "नहीं",
+        "இல்லை",
     }
 
     if answer in no_answers:
@@ -142,7 +157,6 @@ async def confirm_address_update(
         action="address_update",
     )
 
-    # Never send the same operation again if it was already claimed.
     if not claim["claimed"]:
         state["status"] = "human_takeover"
         state["step"] = None
@@ -192,11 +206,11 @@ async def confirm_address_update(
                 "reply": result["message"],
             }
 
-        if result["status"] == "rejected":
+        if result["status"] in {"rejected", "verification_failed"}:
             update_operation(
                 operation_key,
-                "failed",
-                {"reason": "validation_rejected"},
+                "uncertain",
+                {"reason": result["status"]},
             )
 
             state["status"] = "human_takeover"

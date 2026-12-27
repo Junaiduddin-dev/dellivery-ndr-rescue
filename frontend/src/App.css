@@ -2293,3 +2293,467 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .topbar { background: rgba(13,21,37,0.94); }
   .sidebar { background: linear-gradient(180deg, #111b30, #0b1323); }
 }
+
+
+/* =========================================================
+   DELLIVERY NDR RESCUE — PREMIUM CONSISTENCY PASS
+   Visual-only refinements; React behavior and layout hooks
+   remain unchanged.
+   ========================================================= */
+
+/* Consistent dark surfaces: remove the older light KPI override. */
+.stats-grid .stat-card {
+  color: #edf2ff !important;
+  background: linear-gradient(145deg, #1c2944 0%, #152139 100%) !important;
+  border: 1px solid rgba(157, 174, 211, 0.18) !important;
+  border-radius: 16px !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.20) !important;
+  padding: 21px !important;
+}
+
+.stats-grid .stat-card:hover {
+  border-color: rgba(164, 148, 255, 0.48) !important;
+  box-shadow: 0 18px 38px rgba(0, 0, 0, 0.29) !important;
+  transform: translateY(-3px);
+}
+
+.stats-grid .stat-value {
+  color: #f5f7ff !important;
+  font-size: 32px !important;
+  letter-spacing: -1.2px;
+}
+
+.stats-grid .stat-top { color: #aebbd2; }
+.stats-grid .stat-period { color: #8797b2 !important; }
+
+/* Give all panels the same restrained premium surface treatment. */
+.panel {
+  background: linear-gradient(145deg, #192641 0%, #142039 100%);
+  border-color: rgba(151, 169, 205, 0.16);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.17);
+}
+
+.panel-heading h2,
+.shipments-heading h2 { letter-spacing: -0.25px; }
+
+/* More deliberate spacing and clearer table hierarchy. */
+.shipment-table th {
+  background: #111d32;
+  color: #91a1bd;
+  font-size: 9px;
+  letter-spacing: 0.9px;
+}
+
+.shipment-table td { padding-top: 16px; padding-bottom: 16px; }
+.shipment-table tbody tr:hover,
+.shipment-table tbody tr.selected-row { background: rgba(139, 120, 255, 0.10); }
+.table-footer { border-top: 1px solid rgba(151, 169, 205, 0.13); }
+
+/* Sharper controls and consistent rounded corners. */
+.search-box,
+.filter-control,
+.message-composer,
+.secondary-button,
+.select-button,
+.takeover-button { border-radius: 10px; }
+
+.search-box,
+.filter-control,
+.message-composer { background: rgba(12, 22, 39, 0.72); }
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #a99aff;
+  outline-offset: 3px;
+}
+
+.notification-popover {
+  background: #192641;
+  border: 1px solid rgba(151, 169, 205, 0.20);
+  color: #edf2ff;
+}
+.notification-popover p { color: #aab8d0; }
+
+/* Better narrow-screen behavior without changing the desktop design. */
+@media (max-width: 760px) {
+  .topbar { padding-left: 13px; padding-right: 13px; }
+  .dashboard-content { padding-left: 13px; padding-right: 13px; }
+  .stats-grid .stat-card { padding: 15px !important; }
+  .stats-grid .stat-value { font-size: 26px !important; }
+  .panel { padding: 16px; }
+  .shipments-panel { padding: 0; }
+  .shipment-table { min-width: 760px; }
+}
+
+@media (max-width: 420px) {
+  .stats-grid { grid-template-columns: 1fr 1fr; gap: 9px; }
+  .stats-grid .stat-card { padding: 12px !important; }
+  .stats-grid .stat-value { font-size: 23px !important; }
+  .page-heading h1 { font-size: 21px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stats-grid .stat-card,
+  button { transition: none !important; }
+}
+
+/* Premium shipment details panel */
+.shipment-detail-panel {
+  margin: 20px 0 24px;
+  padding: 23px;
+  border-color: rgba(154, 135, 255, 0.24);
+  background: linear-gradient(145deg, #1b2945 0%, #142039 100%);
+}
+
+.shipment-detail-header,
+.shipment-detail-header-actions,
+.shipment-detail-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.shipment-detail-header h2 {
+  margin: 7px 0 5px;
+  color: #f0f4ff;
+  font-size: 17px;
+}
+
+.shipment-detail-header p {
+  margin: 0;
+  color: #91a1bd;
+  font-size: 11px;
+}
+
+.shipment-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 11px;
+  margin-top: 22px;
+}
+
+.shipment-detail-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid rgba(151, 169, 205, 0.14);
+  border-radius: 11px;
+  background: rgba(10, 19, 35, 0.42);
+}
+
+.shipment-detail-label {
+  color: #91a1bd;
+  font-size: 10px;
+}
+
+.shipment-detail-card strong {
+  overflow-wrap: anywhere;
+  color: #edf2ff;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.shipment-history {
+  margin-top: 22px;
+  padding: 18px;
+  border: 1px solid rgba(151, 169, 205, 0.14);
+  border-radius: 12px;
+  background: rgba(10, 19, 35, 0.30);
+}
+
+.shipment-history-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #c2b7ff;
+}
+
+.shipment-history-title div,
+.shipment-history-event div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.shipment-history-title strong,
+.shipment-history-event strong {
+  color: #edf2ff;
+  font-size: 11px;
+}
+
+.shipment-history-title span,
+.shipment-history-event span {
+  color: #91a1bd;
+  font-size: 10px;
+}
+
+.shipment-history-event {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 19px 0 0 7px;
+  padding: 2px 0 2px 17px;
+  border-left: 1px solid rgba(154, 135, 255, 0.45);
+}
+
+.shipment-history-marker {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 9px;
+  margin-left: -22px;
+  border: 2px solid #a99aff;
+  border-radius: 50%;
+  background: #192641;
+}
+
+.shipment-history-event p {
+  margin: 0;
+  color: #c4cee1;
+  font-size: 11px;
+}
+
+.shipment-history-note {
+  margin: 16px 0 0;
+  color: #8292ad;
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.shipment-detail-footer {
+  margin-top: 18px;
+}
+
+@media (max-width: 760px) {
+  .shipment-detail-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .shipment-detail-header,
+  .shipment-detail-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 420px) {
+  .shipment-detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+
+/* Reliable, visible click target for shipment detail chevrons. */
+.shipment-table .row-action {
+  position: relative;
+  z-index: 5;
+  pointer-events: auto;
+  cursor: pointer;
+  color: #aebbd2;
+  background: transparent;
+  border: 1px solid transparent;
+}
+
+.shipment-table .row-action:hover,
+.shipment-table .row-action:focus-visible {
+  color: #d7ceff;
+  background: rgba(139, 120, 255, 0.16);
+  border-color: rgba(169, 154, 255, 0.25);
+  outline: 2px solid rgba(169, 154, 255, 0.35);
+  outline-offset: 2px;
+}
+
+.shipment-table tbody tr {
+  cursor: pointer;
+}
+
+/* Conversation inbox and unified customer thread */
+.conversation-workspace {
+  display: grid;
+  grid-template-columns: minmax(250px, 0.78fr) minmax(0, 1.7fr);
+  gap: 18px;
+  align-items: stretch;
+  margin-bottom: 22px;
+}
+
+.conversation-inbox {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.conversation-inbox-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 19px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.conversation-inbox-heading h2 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.conversation-inbox-heading p {
+  margin: 5px 0 0;
+  color: #8998b0;
+  font-size: 11px;
+}
+
+.conversation-inbox-list {
+  min-height: 280px;
+  max-height: 620px;
+  overflow-y: auto;
+}
+
+.conversation-inbox-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 13px 15px;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+
+.conversation-inbox-item:hover,
+.conversation-inbox-item.active {
+  background: rgba(125, 105, 235, 0.1);
+}
+
+.conversation-inbox-item.active {
+  box-shadow: inset 3px 0 #8875f3;
+}
+
+.conversation-inbox-copy {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.conversation-inbox-copy strong {
+  font-size: 11px;
+  color: #e6edfa;
+}
+
+.conversation-inbox-copy small {
+  overflow: hidden;
+  color: #8998b0;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-inbox-item > svg {
+  flex: 0 0 auto;
+  color: #8290a8;
+}
+
+.conversation-inbox-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  color: #8998b0;
+  font-size: 10px;
+}
+
+.conversation-detail-panel {
+  min-width: 0;
+  padding: 20px;
+}
+
+.conversation-detail-panel .message-list {
+  min-height: 280px;
+  max-height: 470px;
+  overflow-y: auto;
+}
+
+.conversation-detail-panel .message-row.agent {
+  justify-content: flex-start;
+}
+
+.conversation-detail-panel .message-row.agent .message-bubble {
+  background: rgba(35, 49, 72, 0.8);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+.conversation-detail-panel .message-row.agent .message-bubble p {
+  color: #d5deef;
+}
+
+.conversation-detail-panel .message-row.customer .message-bubble p {
+  color: #f0edff;
+}
+
+.conversation-detail-panel .conversation-customer {
+  border-color: rgba(148, 163, 184, 0.14);
+}
+
+.conversation-detail-panel .conversation-customer strong {
+  color: #e6edfa;
+}
+
+.conversation-detail-panel .message-composer {
+  background: rgba(12, 22, 39, 0.72);
+}
+
+.conversation-detail-panel .message-composer input {
+  color: #e6edfa;
+  background: transparent;
+}
+
+.conversation-detail-panel .message-composer input::placeholder {
+  color: #8290a8;
+}
+
+.conversation-detail-panel .message-composer button:disabled {
+  opacity: 0.45;
+}
+
+@media (max-width: 900px) {
+  .conversation-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .conversation-inbox-list {
+    max-height: 300px;
+  }
+}
+
+@media (max-width: 560px) {
+  .conversation-detail-panel {
+    padding: 14px;
+  }
+
+  .conversation-customer {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .conversation-time {
+    width: 100%;
+    margin-left: 50px;
+  }
+
+  .conversation-inbox-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
