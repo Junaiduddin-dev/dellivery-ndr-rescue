@@ -356,3 +356,35 @@ def test_stop_cancels_pending_reminder(setup_api):
 
     assert saved_state is not None
     assert saved_state["status"] == "opted_out"
+
+
+def test_hindi_message_succeeds_on_a_fresh_database(setup_api, monkeypatch):
+    """Startup alone must create every table a message send writes to."""
+    operation_store.DATABASE_PATH.unlink()
+
+    class StartupTMS:
+        async def close(self):
+            pass
+
+    monkeypatch.setattr(main, "TMSClient", StartupTMS)
+
+    async def run():
+        async with main.lifespan(main.app):
+            transport = httpx.ASGITransport(app=main.app)
+
+            async with httpx.AsyncClient(
+                transport=transport,
+                base_url="http://test",
+            ) as client:
+                response = await client.post(
+                    "/api/conversations/TEST123/messages",
+                    headers={"X-API-Key": "test-api-key"},
+                    json={"message": "मुझे कल डिलीवरी चाहिए"},
+                )
+                metrics = await client.get("/api/metrics")
+
+        assert response.status_code == 200
+        assert response.json()["reply"]
+        assert metrics.status_code == 200
+
+    asyncio.run(run())

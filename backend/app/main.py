@@ -35,6 +35,7 @@ from backend.app.database.conversation_store import (
     save_conversation,
 )
 from backend.app.database.event_store import record_shipment_event
+from backend.app.database.operation_store import initialize_database
 from backend.app.database.whatsapp_session_store import (
     initialize_whatsapp_session_table,
     create_pending_session,
@@ -62,6 +63,7 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     """Manage application resources."""
 
+    initialize_database()
     initialize_conversation_table()
     initialize_message_history_table()
     initialize_reminder_table()
