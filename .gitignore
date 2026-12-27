@@ -40,3 +40,6 @@ logs/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Public frontend build settings (no secrets)
+!frontend/.env.production
