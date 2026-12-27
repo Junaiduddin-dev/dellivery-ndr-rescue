@@ -208,15 +208,24 @@ python -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8000
 
 ### 5. Start the frontend
 
-Open a second terminal:
+The dashboard requires sign-in. Add `BACKEND_URL=http://127.0.0.1:8000`, `DASHBOARD_PASSWORD` and `SESSION_SECRET` (any long random string) to the root `.env`, then in a second terminal:
 
 ```powershell
 cd frontend
 npm install
+node --env-file=../.env server/index.js
+```
+
+And in a third:
+
+```powershell
+cd frontend
 npm run dev
 ```
 
 Dashboard: http://localhost:5173
+
+In production, `frontend/Dockerfile` builds the app and runs `server/index.js`, which signs users in and forwards API calls. It needs `BACKEND_URL`, `APP_API_KEY`, `DASHBOARD_PASSWORD` and `SESSION_SECRET`. `APP_API_KEY` is only read on the server; never give it a `VITE_` prefix. Run its tests with `npm test`.
 
 Keep the backend and frontend terminals running while using the dashboard. For local Twilio Sandbox testing, expose the backend using a secure HTTPS tunnel and configure the exact public webhook URL in the Twilio Sandbox and `TWILIO_WEBHOOK_URL`.
 

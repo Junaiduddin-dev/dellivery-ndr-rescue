@@ -1,8 +1,9 @@
-// Set VITE_API_BASE_URL to call a backend on another origin. When it is
-// empty (development), requests stay relative and the Vite dev server
-// proxies /api to localhost:8000.
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
+// Requests stay on the dashboard's own origin. The dashboard server
+// (server/app.js) checks the session and forwards them to the backend.
+export async function apiFetch(path, options) {
+  const response = await fetch(path, options);
+  if (response.status === 401) window.location.assign("/login");
+  return response;
+}
 
-export const apiUrl = (path) => `${API_BASE_URL}${path}`;
-
-export const healthUrl = `${API_BASE_URL || "http://localhost:8000"}/health`;
+export const healthUrl = "/health";
