@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 
 import "./App.css";
+import { apiUrl, healthUrl } from "./api";
 
 function StatCard({ title, value, change, icon: Icon, color, trend }) {
   return (
@@ -118,7 +119,7 @@ function App() {
       try {
         setMetricsError("");
 
-        const response = await fetch("/api/metrics");
+        const response = await fetch(apiUrl("/api/metrics"));
 
         if (!response.ok) {
           throw new Error(`Metrics API returned HTTP ${response.status}`);
@@ -155,7 +156,7 @@ function App() {
         setLoadError("");
 
         const response = await fetch(
-          `/api/ndr?status=open&page=${currentPage}&per_page=${pageSize}`
+          apiUrl(`/api/ndr?status=open&page=${currentPage}&per_page=${pageSize}`)
         );
 
         if (!response.ok) {
@@ -294,7 +295,7 @@ function App() {
 
     try {
       const response = await fetch(
-        `/api/conversations/${encodeURIComponent(awb)}/messages`,
+        apiUrl(`/api/conversations/${encodeURIComponent(awb)}/messages`),
         {
           method: "POST",
           headers: {
@@ -399,7 +400,7 @@ function App() {
       setHistoryLoading(true);
       setConversationError("");
       const response = await fetch(
-        `/api/conversations/${encodeURIComponent(awb)}/history`
+        apiUrl(`/api/conversations/${encodeURIComponent(awb)}/history`)
       );
 
       if (!response.ok) {
@@ -1268,7 +1269,7 @@ function App() {
                   className="secondary-button"
                   onClick={() =>
                     window.open(
-                      "http://localhost:8000/health",
+                      healthUrl,
                       "_blank",
                       "noopener,noreferrer"
                     )
