@@ -13,6 +13,7 @@ import {
   Filter,
   Headphones,
   LayoutDashboard,
+  LogOut,
   MessageCircle,
   MoreHorizontal,
   Package,
@@ -26,7 +27,7 @@ import {
 } from "lucide-react";
 
 import "./App.css";
-import { apiUrl, healthUrl } from "./api";
+import { apiFetch, healthUrl } from "./api";
 
 function StatCard({ title, value, change, icon: Icon, color, trend }) {
   return (
@@ -119,7 +120,7 @@ function App() {
       try {
         setMetricsError("");
 
-        const response = await fetch(apiUrl("/api/metrics"));
+        const response = await apiFetch("/api/metrics");
 
         if (!response.ok) {
           throw new Error(`Metrics API returned HTTP ${response.status}`);
@@ -155,8 +156,7 @@ function App() {
         setIsLoading(true);
         setLoadError("");
 
-        const response = await fetch(
-          apiUrl(`/api/ndr?status=open&page=${currentPage}&per_page=${pageSize}`)
+        const response = await apiFetch(`/api/ndr?status=open&page=${currentPage}&per_page=${pageSize}`
         );
 
         if (!response.ok) {
@@ -294,8 +294,7 @@ function App() {
     setConversationError("");
 
     try {
-      const response = await fetch(
-        apiUrl(`/api/conversations/${encodeURIComponent(awb)}/messages`),
+      const response = await apiFetch(`/api/conversations/${encodeURIComponent(awb)}/messages`,
         {
           method: "POST",
           headers: {
@@ -399,8 +398,7 @@ function App() {
     try {
       setHistoryLoading(true);
       setConversationError("");
-      const response = await fetch(
-        apiUrl(`/api/conversations/${encodeURIComponent(awb)}/history`)
+      const response = await apiFetch(`/api/conversations/${encodeURIComponent(awb)}/history`
       );
 
       if (!response.ok) {
@@ -514,6 +512,13 @@ function App() {
         </nav>
 
         <div className="sidebar-bottom">
+          <form method="post" action="/auth/logout">
+            <button type="submit" className="nav-item">
+              <LogOut size={18} />
+              <span>Sign out</span>
+            </button>
+          </form>
+
           <div className="support-card">
             <div className="support-icon">
               <Headphones size={19} />
